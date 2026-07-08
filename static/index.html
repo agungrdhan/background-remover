@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Background Remover (Local)</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2e37;
+    --accent: #6c8cff;
+    --text: #e6e8ee;
+    --muted: #8b91a1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  body.has-result { align-items: flex-start; }
+  .card {
+    width: 100%;
+    max-width: 900px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+  }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  p.sub { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .dropzone.drag {
+    border-color: var(--accent);
+    background: rgba(108, 140, 255, 0.06);
+  }
+  .dropzone p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+  input[type="file"] { display: none; }
+  .previews {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 24px;
+  }
+  .preview-box {
+    background:
+      linear-gradient(45deg, #222 25%, transparent 25%),
+      linear-gradient(-45deg, #222 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #222 75%),
+      linear-gradient(-45deg, transparent 75%, #222 75%);
+    background-size: 20px 20px;
+    background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+    background-color: #1a1c22;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    min-height: 240px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .preview-box img { max-width: 100%; max-height: 320px; display: block; }
+  .preview-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; text-align: center; }
+  .actions { display: flex; gap: 12px; margin-top: 20px; justify-content: center; }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .status { text-align: center; margin-top: 12px; font-size: 13px; color: var(--muted); min-height: 18px; }
+  .refine { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); }
+  .refine-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .refine-row label, .refine-label-static { width: 140px; font-size: 13px; color: var(--muted); flex-shrink: 0; }
+  .refine-row input[type="range"] { flex: 1; }
+  .refine-value { width: 30px; text-align: right; font-size: 13px; color: var(--text); }
+  .brush-toggle { background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  .brush-toggle.active { background: var(--accent); border-color: var(--accent); color: white; }
+  .history-row { justify-content: flex-start; }
+  #resultBox canvas { max-width: 100%; max-height: 320px; display: block; touch-action: none; cursor: none; }
+  #brushCursor {
+    position: fixed;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    pointer-events: none;
+    display: none;
+    z-index: 10;
+  }
+  #loupeFrame {
+    position: fixed;
+    width: 200px;
+    height: 200px;
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    corner-shape: squircle;
+    overflow: hidden;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    display: none;
+    z-index: 20;
+    background: var(--panel);
+  }
+  #loupeFrame canvas { display: block; }
+  #loupeMarker {
+    position: fixed;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    display: none;
+    z-index: 19;
+  }
+  #originalImg { cursor: none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Background Remover</h1>
+    <p class="sub">Runs 100% locally with a U&sup2;-Net deep learning model (via rembg). No cloud API, no tokens, no data leaves your machine.</p>
+
+    <div class="dropzone" id="dropzone">
+      <p><strong>Click to choose an image</strong> or drag and drop it here</p>
+      <p>PNG / JPG, any size</p>
+      <input type="file" id="fileInput" accept="image/*" />
+    </div>
+
+    <div class="previews" id="previews" style="display:none;">
+      <div>
+        <div class="preview-label">Original</div>
+        <div class="preview-box"><img id="originalImg" /></div>
+      </div>
+      <div>
+        <div class="preview-label">Background removed</div>
+        <div class="preview-box" id="resultBox"><span style="color: var(--muted); font-size: 13px;">Processing…</span></div>
+      </div>
+    </div>
+
+    <div class="refine" id="refinePanel" style="display:none;">
+      <div class="refine-row">
+        <label for="edgeSlider">Edge (shrink &harr; grow)</label>
+        <input type="range" id="edgeSlider" min="-20" max="20" value="0" step="1" />
+        <span class="refine-value" id="edgeValue">0</span>
+      </div>
+      <div class="refine-row">
+        <label for="featherSlider">Feather</label>
+        <input type="range" id="featherSlider" min="0" max="20" value="0" step="1" />
+        <span class="refine-value" id="featherValue">0</span>
+      </div>
+
+      <div class="refine-row brush-row">
+        <span class="refine-label-static">Brush</span>
+        <button class="brush-toggle active" id="eraseBtn" type="button">Erase</button>
+        <button class="brush-toggle" id="restoreBtn" type="button">Restore</button>
+      </div>
+      <div class="refine-row">
+        <label for="brushSizeSlider">Size</label>
+        <input type="range" id="brushSizeSlider" min="5" max="150" value="30" step="1" />
+        <span class="refine-value" id="brushSizeValue">30</span>
+      </div>
+
+      <div class="refine-row history-row">
+        <button class="secondary" id="undoBtn" type="button" disabled>Undo</button>
+        <button class="secondary" id="redoBtn" type="button" disabled>Redo</button>
+        <button class="secondary" id="resetAllBtn" type="button">Reset all</button>
+      </div>
+    </div>
+
+    <div class="actions" id="actions" style="display:none;">
+      <button id="downloadBtn" disabled>Download PNG</button>
+      <button class="secondary" id="editBtn" style="display:none;" type="button">Edit</button>
+      <button class="secondary" id="resetBtn">Choose another image</button>
+    </div>
+
+    <div class="status" id="status"></div>
+  </div>
+  <div id="brushCursor"></div>
+
+<script src="/static/imageOps.js"></script>
+<script src="/static/loupe.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
